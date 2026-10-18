@@ -3,6 +3,7 @@ use sqlx::PgPool;
 
 pub(super) const ENTITY_CONTENT: &str = "content";
 pub(super) const ENTITY_TAG: &str = "tag";
+pub(super) const ENTITY_CONTENT_TAG: &str = "content_tag";
 pub(super) const OP_UPSERT: &str = "upsert";
 pub(super) const OP_DELETE: &str = "delete";
 pub(super) const ERR_REMOTE_ROW: &str = "remote row missing id";

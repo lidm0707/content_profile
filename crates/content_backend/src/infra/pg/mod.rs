@@ -1,4 +1,5 @@
 pub mod content;
+pub mod content_tag;
 pub mod google_oauth;
 pub mod session_store;
 pub mod supabase_tokens;

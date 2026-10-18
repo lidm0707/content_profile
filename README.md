@@ -264,6 +264,71 @@ The schema includes RLS policies to protect your data. Ensure they're enabled:
 ALTER TABLE content ENABLE ROW LEVEL SECURITY;
 ```
 
+## 🩺 Troubleshooting: "Content saved but failed to sync tags: premature end of input"
+
+### Symptoms
+
+- Saving content in the editor shows `Content saved but failed to sync tags: premature end of input`.
+- Backend logs fill with `500 Internal Server Error` on every save:
+  ```
+  ERROR tower_http::trace::on_failure: response failed classification=Status code: 500
+  WARN tag sync deferred: HTTP 401 from Supabase: {"code":"42501",..."message":"new row violates
+  row-level security policy for table \"tags\""}
+  ```
+
+### Root cause
+
+In `BACKEND_MODE=pg_sync` there are **two different sync paths**:
+
+| Data | Path in pg_sync mode | When Supabase RLS blocks it |
+|------|----------------------|------------------------------|
+| `contents` / `tags` | Write to local pg, then push to Supabase via a **deferred queue** (`sync_queue`) | Save still succeeds; push is retried on flush |
+| `content_tags` | **No local table** — written **directly** to Supabase (`Backend.content_tags` is a `SupabaseContentTagRepo`) | Endpoint returns **500 immediately** |
+
+The backend authenticates to Supabase with the **anon key**, which is the unauthenticated
+`anon` role. If RLS is enabled on `tags` / `content_tags` without policies for `anon`, every
+write fails with Postgres error `42501` (row-level security violation). The UI surfaces this
+as a vague `premature end of input` because the WASM client fails to parse the error response.
+
+The tag-sync flow also needs **SELECT** (`get_by_slug` before upsert) and **DELETE**
+(`update_content_tags` replaces links), so insert-only policies are not enough.
+
+### Fix
+
+Run in the Supabase SQL Editor:
+
+```sql
+-- tags: sync flow reads the existing row before upserting
+create policy "anon select tags"
+on tags for select to anon using (true);
+
+create policy "allow anon insert tags"
+on tags for insert to anon with check (true);
+
+-- content_tags: written directly from the backend (select + insert + delete)
+create policy "anon select content_tags"
+on content_tags for select to anon using (true);
+
+create policy "anon insert content_tags"
+on content_tags for insert to anon with check (true);
+
+create policy "anon delete content_tags"
+on content_tags for delete to anon using (true);
+```
+
+After applying the policies, save again — deferred rows still sitting in the local
+`sync_queue` are pushed to Supabase on the next flush.
+
+### Security note
+
+These policies let **anyone holding your anon key** write to `tags` / `content_tags`.
+That is acceptable for local development or a personal tool. For production, the backend
+should use the **service_role** key (bypasses RLS) for server-side sync instead, so these
+policies can stay closed.
+
+> Full policy checklist for all synced tables (`content`, `tags`, `content_tags`):
+> see [`docs/supabase-policies.md`](docs/supabase-policies.md).
+
 ## 🐳 Docker Compose (Quick Start)
 
 Run the entire stack with a single command: nginx serves the `ui_wasm` UI and proxies API calls to the `content_backend` axum server + Postgres.

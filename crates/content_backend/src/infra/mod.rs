@@ -3,11 +3,11 @@ pub mod http;
 pub mod pg;
 pub mod supabase;
 
-use crate::app::{ContentDto, ContentPage, ContentTagService, TagDto};
+use crate::app::{ContentDto, ContentPage, ContentTagDto, ContentTagService, TagDto};
 use crate::app::{ContentService, TagService};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::{UpsertContent, UpsertTag};
-use crate::port::{ContentRepo, TagRepo};
+use crate::port::{ContentRepo, ContentTagRepo, TagRepo};
 #[cfg(not(target_arch = "wasm32"))]
 use supabase::sync;
 use supabase::{
@@ -53,6 +53,8 @@ pub type TagBackendRepo = RepoSwitch<LocalTagRepo, SupabaseTagRepo>;
 pub type ContentQueryRepo = RepoSwitch<LocalContentRepo, SupabaseContentRepo>;
 #[cfg(not(target_arch = "wasm32"))]
 pub type TagQueryRepo = RepoSwitch<LocalTagRepo, SupabaseTagRepo>;
+#[cfg(not(target_arch = "wasm32"))]
+pub type ContentTagBackendRepo = RepoSwitch<LocalContentTagRepo, SupabaseContentTagRepo>;
 #[cfg(target_arch = "wasm32")]
 pub type ContentBackendRepo = SupabaseContentRepo;
 #[cfg(target_arch = "wasm32")]
@@ -61,12 +63,14 @@ pub type TagBackendRepo = SupabaseTagRepo;
 pub type ContentQueryRepo = SupabaseContentRepo;
 #[cfg(target_arch = "wasm32")]
 pub type TagQueryRepo = SupabaseTagRepo;
+#[cfg(target_arch = "wasm32")]
+pub type ContentTagBackendRepo = SupabaseContentTagRepo;
 
 #[derive(Clone)]
 pub struct Backend {
     pub content: ContentService<ContentBackendRepo>,
     pub tag: TagService<TagBackendRepo>,
-    pub content_tags: ContentTagService<SupabaseContentTagRepo>,
+    pub content_tags: ContentTagService<ContentTagBackendRepo>,
     content_query: ContentQueryRepo,
     tag_query: TagQueryRepo,
     config: Option<SupabaseConfig>,
@@ -74,6 +78,8 @@ pub struct Backend {
     content_sync: Option<sync::content::PgSyncContentRepo>,
     #[cfg(not(target_arch = "wasm32"))]
     tag_sync: Option<sync::tag::PgSyncTagRepo>,
+    #[cfg(not(target_arch = "wasm32"))]
+    content_tag_sync: Option<sync::content_tag::PgSyncContentTagRepo>,
 }
 
 impl PartialEq for Backend {
@@ -87,16 +93,28 @@ impl Backend {
         #[cfg(target_arch = "wasm32")]
         let _ = mode;
         #[cfg(not(target_arch = "wasm32"))]
-        let (content_repo, tag_repo, content_query, tag_query, content_sync, tag_sync) = match mode
-        {
+        let (
+            content_repo,
+            tag_repo,
+            content_query,
+            tag_query,
+            content_tags,
+            content_sync,
+            tag_sync,
+            content_tag_sync,
+        ) = match mode {
             BackendMode::Pg => {
                 let content = LocalContentRepo::Pg(pg::content::PgContentRepo::from_env());
                 let tag = LocalTagRepo::Pg(pg::tag::PgTagRepo::from_env());
+                let content_tags =
+                    LocalContentTagRepo::Pg(pg::content_tag::PgContentTagRepo::from_env());
                 (
                     RepoSwitch::Pg(content.clone()),
                     RepoSwitch::Pg(tag.clone()),
                     RepoSwitch::Pg(content),
                     RepoSwitch::Pg(tag),
+                    RepoSwitch::Pg(content_tags),
+                    None,
                     None,
                     None,
                 )
@@ -104,6 +122,7 @@ impl Backend {
             BackendMode::PgSync => {
                 let content = sync::content::PgSyncContentRepo::new(supabase.clone());
                 let tag = sync::tag::PgSyncTagRepo::new(supabase.clone());
+                let content_tags = sync::content_tag::PgSyncContentTagRepo::new(supabase.clone());
                 let local_content = LocalContentRepo::PgSync(content.clone());
                 let local_tag = LocalTagRepo::PgSync(tag.clone());
                 (
@@ -111,18 +130,23 @@ impl Backend {
                     RepoSwitch::Pg(local_tag.clone()),
                     RepoSwitch::Pg(local_content),
                     RepoSwitch::Pg(local_tag),
+                    RepoSwitch::Pg(LocalContentTagRepo::PgSync(Box::new(content_tags.clone()))),
                     Some(content),
                     Some(tag),
+                    Some(content_tags),
                 )
             }
             BackendMode::Supabase => {
                 let content = SupabaseContentRepo::new(supabase.clone());
                 let tag = SupabaseTagRepo::new(supabase.clone());
+                let content_tags = SupabaseContentTagRepo::new(supabase.clone());
                 (
                     RepoSwitch::Supabase(content.clone()),
                     RepoSwitch::Supabase(tag.clone()),
                     RepoSwitch::Supabase(content),
                     RepoSwitch::Supabase(tag),
+                    RepoSwitch::Supabase(content_tags),
+                    None,
                     None,
                     None,
                 )
@@ -137,12 +161,13 @@ impl Backend {
         #[cfg(target_arch = "wasm32")]
         let tag_query = SupabaseTagRepo::new(supabase.clone());
 
-        let content_tags = ContentTagService::new(SupabaseContentTagRepo::new(supabase.clone()));
+        #[cfg(target_arch = "wasm32")]
+        let content_tags = SupabaseContentTagRepo::new(supabase.clone());
 
         Self {
             content: ContentService::new(content_repo),
             tag: TagService::new(tag_repo),
-            content_tags,
+            content_tags: ContentTagService::new(content_tags),
             content_query,
             tag_query,
             config: supabase,
@@ -150,6 +175,8 @@ impl Backend {
             content_sync,
             #[cfg(not(target_arch = "wasm32"))]
             tag_sync,
+            #[cfg(not(target_arch = "wasm32"))]
+            content_tag_sync,
         }
     }
 
@@ -195,6 +222,9 @@ impl Backend {
         if let Some(tag) = &self.tag_sync {
             pushed += tag.flush_pending().await?;
         }
+        if let Some(links) = &self.content_tag_sync {
+            pushed += links.flush_pending().await?;
+        }
         Ok(pushed)
     }
 
@@ -235,6 +265,77 @@ pub enum LocalContentRepo {
 pub enum LocalTagRepo {
     Pg(pg::tag::PgTagRepo),
     PgSync(sync::tag::PgSyncTagRepo),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone)]
+pub enum LocalContentTagRepo {
+    Pg(pg::content_tag::PgContentTagRepo),
+    PgSync(Box<sync::content_tag::PgSyncContentTagRepo>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait]
+impl ContentTagRepo for LocalContentTagRepo {
+    async fn list_for_content(&self, content_id: i32) -> Result<Vec<ContentTagDto>, String> {
+        match self {
+            Self::Pg(repo) => repo.list_for_content(content_id).await,
+            Self::PgSync(repo) => repo.list_for_content(content_id).await,
+        }
+    }
+
+    async fn list_for_tag(&self, tag_id: i32) -> Result<Vec<ContentTagDto>, String> {
+        match self {
+            Self::Pg(repo) => repo.list_for_tag(tag_id).await,
+            Self::PgSync(repo) => repo.list_for_tag(tag_id).await,
+        }
+    }
+
+    async fn add(&self, content_id: i32, tag_id: i32) -> Result<ContentTagDto, String> {
+        match self {
+            Self::Pg(repo) => repo.add(content_id, tag_id).await,
+            Self::PgSync(repo) => repo.add(content_id, tag_id).await,
+        }
+    }
+
+    async fn remove(&self, id: i32) -> Result<(), String> {
+        match self {
+            Self::Pg(repo) => repo.remove(id).await,
+            Self::PgSync(repo) => repo.remove(id).await,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait]
+impl ContentTagRepo for RepoSwitch<LocalContentTagRepo, SupabaseContentTagRepo> {
+    async fn list_for_content(&self, content_id: i32) -> Result<Vec<ContentTagDto>, String> {
+        match self {
+            Self::Pg(repo) => repo.list_for_content(content_id).await,
+            Self::Supabase(repo) => repo.list_for_content(content_id).await,
+        }
+    }
+
+    async fn list_for_tag(&self, tag_id: i32) -> Result<Vec<ContentTagDto>, String> {
+        match self {
+            Self::Pg(repo) => repo.list_for_tag(tag_id).await,
+            Self::Supabase(repo) => repo.list_for_tag(tag_id).await,
+        }
+    }
+
+    async fn add(&self, content_id: i32, tag_id: i32) -> Result<ContentTagDto, String> {
+        match self {
+            Self::Pg(repo) => repo.add(content_id, tag_id).await,
+            Self::Supabase(repo) => repo.add(content_id, tag_id).await,
+        }
+    }
+
+    async fn remove(&self, id: i32) -> Result<(), String> {
+        match self {
+            Self::Pg(repo) => repo.remove(id).await,
+            Self::Supabase(repo) => repo.remove(id).await,
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
