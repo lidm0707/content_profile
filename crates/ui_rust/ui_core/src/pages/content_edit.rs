@@ -1,5 +1,6 @@
 use crate::components::ContentForm;
 use crate::routes::Route;
+use crate::ui::{Toast, ToastKind, push_toast};
 use content_sdk::contexts::ContentContext;
 use content_sdk::contexts::ContentTagsContext;
 use content_sdk::models::{Content, ContentRequest};
@@ -46,6 +47,7 @@ pub fn ContentEdit(id: i32) -> Element {
     let mut is_submitting = use_signal(|| false);
     let mut success_message = use_signal(|| None::<String>);
     let mut error_message = use_signal(|| None::<String>);
+    let toasts = use_context::<Signal<Vec<Toast>>>();
 
     let page_title = if is_editing {
         "Edit Content".to_string()
@@ -102,6 +104,7 @@ pub fn ContentEdit(id: i32) -> Element {
         let mut content_context_for_spawn = content_context.clone();
         let mut content_tags_context_for_spawn = content_tags_context.clone();
         let is_editing_for_spawn = is_editing;
+        let toasts_for_spawn = toasts;
 
         // Spawn an async task to handle the submission
         async move {
@@ -125,16 +128,23 @@ pub fn ContentEdit(id: i32) -> Element {
                         .await
                     {
                         warn!("Failed to sync tags: {}", err);
+                        push_toast(
+                            toasts_for_spawn,
+                            ToastKind::Error,
+                            format!("Content saved but failed to sync tags: {}", err),
+                        );
                         error_message.set(Some(format!(
                             "Content saved but failed to sync tags: {}",
                             err
                         )));
                     } else {
-                        success_message.set(Some(if is_editing_for_spawn {
+                        let message = if is_editing_for_spawn {
                             "Content updated successfully!".to_string()
                         } else {
                             "Content created successfully!".to_string()
-                        }));
+                        };
+                        push_toast(toasts_for_spawn, ToastKind::Success, message.clone());
+                        success_message.set(Some(message));
                     }
 
                     // Trigger content refresh for dashboard
@@ -145,6 +155,11 @@ pub fn ContentEdit(id: i32) -> Element {
                     navigate_for_spawn.push(Route::Dashboard {});
                 }
                 Err(err) => {
+                    push_toast(
+                        toasts_for_spawn,
+                        ToastKind::Error,
+                        format!("Failed to save content: {}", err),
+                    );
                     error_message.set(Some(format!("Failed to save content: {}", err)));
                 }
             }

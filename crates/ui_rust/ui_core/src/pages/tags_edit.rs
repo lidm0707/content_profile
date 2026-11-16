@@ -1,4 +1,5 @@
 use crate::routes::Route;
+use crate::ui::{Toast, ToastKind, push_toast};
 use content_sdk::contexts::TagContext;
 use content_sdk::models::{Tag, TagRequest};
 use dioxus::prelude::*;
@@ -54,6 +55,7 @@ pub fn TagsEdit(id: i32) -> Element {
     let mut success_message = use_signal(|| None::<String>);
     let mut error_message = use_signal(|| None::<String>);
     let mut available_parent_tags = use_signal(Vec::<Tag>::new);
+    let toasts = use_context::<Signal<Vec<Toast>>>();
 
     // Update available parent tags when resource loads
     use_effect(move || {
@@ -148,6 +150,7 @@ pub fn TagsEdit(id: i32) -> Element {
         let parent_id = form_parent_id.cloned();
         let is_editing_for_spawn = is_editing;
         let id_for_spawn = id;
+        let toasts_for_spawn = toasts;
 
         spawn(async move {
             let request = TagRequest {
@@ -171,17 +174,24 @@ pub fn TagsEdit(id: i32) -> Element {
 
             match result {
                 Ok(tag) => {
-                    success_message.set(Some(if is_editing_for_spawn {
+                    let message = if is_editing_for_spawn {
                         format!("Tag '{}' updated successfully!", tag.name)
                     } else {
                         format!("Tag '{}' created successfully!", tag.name)
-                    }));
+                    };
+                    push_toast(toasts_for_spawn, ToastKind::Success, message.clone());
+                    success_message.set(Some(message));
 
                     // Navigate back to dashboard after a short delay
                     gloo_timers::future::TimeoutFuture::new(1000).await;
                     navigate_for_spawn.push(Route::Dashboard {});
                 }
                 Err(err) => {
+                    push_toast(
+                        toasts_for_spawn,
+                        ToastKind::Error,
+                        format!("Failed to save tag: {}", err),
+                    );
                     error_message.set(Some(format!("Failed to save tag: {}", err)));
                 }
             }

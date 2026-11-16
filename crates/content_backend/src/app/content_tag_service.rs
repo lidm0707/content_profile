@@ -47,22 +47,6 @@ impl<R: ContentTagRepo> ContentTagService<R> {
     }
 
     pub async fn set_tags(&self, content_id: i32, tag_ids: Vec<i32>) -> Result<(), String> {
-        let current = self.list_for_content(content_id).await?;
-        let existing: Vec<i32> = current.iter().map(|row| row.tag_id).collect();
-
-        for row in current {
-            if !tag_ids.contains(&row.tag_id)
-                && let Some(id) = row.id
-            {
-                self.repo.remove(id).await?;
-            }
-        }
-
-        for tag_id in tag_ids {
-            if !existing.contains(&tag_id) {
-                self.repo.add(content_id, tag_id).await?;
-            }
-        }
-        Ok(())
+        self.repo.set_tags(content_id, tag_ids).await
     }
 }

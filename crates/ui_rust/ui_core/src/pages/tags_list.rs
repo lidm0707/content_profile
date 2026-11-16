@@ -1,4 +1,5 @@
 use crate::routes::Route;
+use crate::ui::{Toast, ToastKind, push_toast};
 use content_sdk::contexts::TagContext;
 use content_sdk::models::Tag;
 use dioxus::prelude::*;
@@ -485,6 +486,7 @@ pub fn TagsList() -> Element {
     let mut success_message = use_signal(|| None::<String>);
     let mut error_message = use_signal(|| None::<String>);
     let mut search_query = use_signal(String::new);
+    let toasts = use_context::<Signal<Vec<Toast>>>();
 
     // Update tags when resource loads
     use_effect(move || {
@@ -551,17 +553,28 @@ pub fn TagsList() -> Element {
 
         let navigate_for_spawn = navigate;
         let tag_context_for_spawn = tag_context.clone();
+        let toasts_for_spawn = toasts;
 
         spawn(async move {
             match tag_context_for_spawn.tag_service().delete_tag(tag_id).await {
                 Ok(_) => {
+                    push_toast(
+                        toasts_for_spawn,
+                        ToastKind::Success,
+                        "Tag deleted successfully!".to_string(),
+                    );
                     success_message.set(Some("Tag deleted successfully!".to_string()));
 
-                    // Navigate back after a short delay
+                    // Navigate back after a short delay (toast survives navigation)
                     gloo_timers::future::TimeoutFuture::new(1000).await;
                     navigate_for_spawn.push(Route::TagsList {});
                 }
                 Err(err) => {
+                    push_toast(
+                        toasts_for_spawn,
+                        ToastKind::Error,
+                        format!("Failed to delete tag: {}", err),
+                    );
                     error_message.set(Some(format!("Failed to delete tag: {}", err)));
                 }
             }

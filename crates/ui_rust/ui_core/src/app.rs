@@ -1,6 +1,7 @@
 use content_sdk::utils::config::{AppMode, Config};
 use dioxus::prelude::*;
 
+use crate::ui::{Toast, ToastHost};
 use content_sdk::contexts::{ContentContext, ContentTagsContext, TagContext, UserContext};
 use content_sdk::models::Session;
 
@@ -41,6 +42,9 @@ pub fn init_tracing() {
 pub fn init_app_contexts(settings: AppSettings) {
     let content_refresh_count = use_signal(|| 0u64);
     use_context_provider(move || content_refresh_count);
+
+    let toasts = use_signal(Vec::<Toast>::new);
+    use_context_provider(move || toasts);
 
     // Session starts empty and is restored asynchronously (see the restore
     // effect below): backend mode probes the HttpOnly session cookie —
@@ -204,6 +208,7 @@ pub fn UiApp<U: Ui + Clone + PartialEq + 'static>(ui: U) -> Element {
     init_app_contexts(ui.settings());
 
     rsx! {
+        ToastHost { toasts: use_context::<Signal<Vec<Toast>>>() }
         {ui.router()}
     }
 }
