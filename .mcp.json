@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "content-profile": {
+      "command": "docker",
+      "args": [
+        "compose",
+        "--env-file",
+        ".env",
+        "-f",
+        "docker/ui_have_backend/docker-compose.yml",
+        "exec",
+        "-T",
+        "backend",
+        "content_mcp"
+      ]
+    }
+  }
+}

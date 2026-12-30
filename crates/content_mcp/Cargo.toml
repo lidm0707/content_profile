@@ -1,0 +1,15 @@
+[package]
+name = "content_mcp"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+
+[dependencies]
+content_backend = { path = "../content_backend" }
+serde = { workspace = true }
+chrono = { workspace = true }
+anyhow = { workspace = true }
+rmcp = { version = "3.17", features = ["transport-io"] }
+schemars = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

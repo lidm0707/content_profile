@@ -372,6 +372,27 @@ make down
 
 ---
 
+## 🤖 MCP Server
+
+`crates/content_mcp` is a Rust ([`rmcp`](https://crates.io/crates/rmcp)) MCP server over stdio. It lets an AI client read and edit content through the same services as `content_backend`.
+
+| Tool | Purpose |
+|------|---------|
+| `list_content` | List or search by text, status or tag (summaries only) |
+| `get_content` | One item by id or slug, with body and tags |
+| `create_content` | Create an item (draft by default) |
+| `update_content` | Change only the given fields |
+| `set_content_tags` | Replace an item's tag set |
+| `list_tags` / `create_tag` | Read and add tags |
+
+There is no delete tool.
+
+The binary ships in the backend image. With the stack running (`make rebuild`), Claude Code picks it up from `.mcp.json` when started in the repo root. To run it outside Docker, set `DATABASE_URL` and `BACKEND_MODE`, then use `cargo run -p content_mcp`.
+
+The server has no login of its own: anyone who can start it can edit content. In `pg_sync` mode, published edits are pushed to Supabase as they are from the UI.
+
+---
+
 ## 🚀 Running the Application
 
 ### Development Mode

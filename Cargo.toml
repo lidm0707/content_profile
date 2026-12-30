@@ -2,6 +2,7 @@
 members = [
     "crates/ui_rust/ui_core",
     "crates/content_backend",
+    "crates/content_mcp",
     "crates/supabase_client",
     "crates/content_sdk",
     "crates/ui_rust/ui_wasm",
