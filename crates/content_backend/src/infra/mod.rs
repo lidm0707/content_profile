@@ -304,6 +304,13 @@ impl ContentTagRepo for LocalContentTagRepo {
             Self::PgSync(repo) => repo.remove(id).await,
         }
     }
+
+    async fn set_tags(&self, content_id: i32, tag_ids: Vec<i32>) -> Result<(), String> {
+        match self {
+            Self::Pg(repo) => repo.set_tags(content_id, tag_ids).await,
+            Self::PgSync(repo) => repo.set_tags(content_id, tag_ids).await,
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -334,6 +341,13 @@ impl ContentTagRepo for RepoSwitch<LocalContentTagRepo, SupabaseContentTagRepo> 
         match self {
             Self::Pg(repo) => repo.remove(id).await,
             Self::Supabase(repo) => repo.remove(id).await,
+        }
+    }
+
+    async fn set_tags(&self, content_id: i32, tag_ids: Vec<i32>) -> Result<(), String> {
+        match self {
+            Self::Pg(repo) => repo.set_tags(content_id, tag_ids).await,
+            Self::Supabase(repo) => repo.set_tags(content_id, tag_ids).await,
         }
     }
 }

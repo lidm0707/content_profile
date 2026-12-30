@@ -173,4 +173,20 @@ impl ContentTagRepo for PgSyncContentTagRepo {
         self.local.remove(id).await?;
         self.after_local_change(OP_DELETE, &link).await
     }
+
+    async fn set_tags(&self, content_id: i32, tag_ids: Vec<i32>) -> Result<(), String> {
+        let changes = self.local.replace_tags(content_id, &tag_ids).await?;
+        let removed = changes.removed.iter().map(|link| (OP_DELETE, link));
+        let added = changes.added.iter().map(|link| (OP_UPSERT, link));
+
+        // Already committed locally: one failure must not skip the other pushes.
+        let mut result = Ok(());
+        for (op, link) in removed.chain(added) {
+            if let Err(e) = self.after_local_change(op, link).await {
+                tracing::warn!("content-tag {op} not synced: {e}");
+                result = Err(e);
+            }
+        }
+        result
+    }
 }

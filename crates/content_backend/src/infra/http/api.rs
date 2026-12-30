@@ -401,6 +401,27 @@ pub(super) async fn tags_for_content(
     Ok(ok(items))
 }
 
+#[derive(Deserialize)]
+pub struct SetTags {
+    pub tag_ids: Vec<i32>,
+}
+
+/// Replaces the full tag set of a content.
+pub(super) async fn set_content_tags(
+    State(state): State<AppState>,
+    _user: AuthUser,
+    Path(id): Path<i32>,
+    Json(data): Json<SetTags>,
+) -> Result<Response, Response> {
+    state
+        .backend
+        .content_tags
+        .set_tags(id, data.tag_ids)
+        .await
+        .map_err(err)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 #[derive(serde::Serialize)]
 pub struct SyncPullResult {
     pub pulled: usize,

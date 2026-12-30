@@ -112,8 +112,9 @@ Publishing is **synchronous for the remote push**. When you press Publish
 
 Steps 2–4 are up to three sequential round-trips to Supabase from the
 backend, and the UI additionally does a separate content-tags sync call
-afterwards (`update_content_tags` → list + add/delete per changed link, each
-a Supabase round-trip in direct-write mode).
+afterwards (`update_content_tags` → one `PUT /api/content/{id}/tags`, saved in
+a single local pg transaction). In `pg_sync` mode the backend then pushes each
+changed link to Supabase, several round-trips per link.
 
 So a Publish is only as fast as the Supabase round-trips allow. Things that
 make it slower or appear to fail:

@@ -108,38 +108,24 @@ impl TagService {
         }
     }
 
+    /// Replaces the full tag set of a content.
     pub async fn update_content_tags(
         &mut self,
         content_id: i32,
         tag_ids: Vec<i32>,
     ) -> Result<(), String> {
-        let current_content_tags = self.get_content_tags_for_content(content_id).await?;
-        let current_tag_ids: Vec<i32> = current_content_tags.iter().map(|ct| ct.tag_id).collect();
-
-        let ids_to_delete: Vec<i32> = current_content_tags
-            .iter()
-            .filter(|ct| !tag_ids.contains(&ct.tag_id))
-            .filter_map(|ct| ct.id)
-            .collect();
-
-        for id in ids_to_delete {
-            match self.mode {
-                AppMode::Backend => self.backend_service.delete_content_tag(id).await?,
-                _ => self.remote_service.delete_content_tag(id).await?,
+        match self.mode {
+            AppMode::Backend => {
+                self.backend_service
+                    .set_content_tags(content_id, &tag_ids)
+                    .await
+            }
+            _ => {
+                self.remote_service
+                    .set_content_tags(content_id, &tag_ids)
+                    .await
             }
         }
-
-        for tag_id in &tag_ids {
-            if !current_tag_ids.contains(tag_id) {
-                self.add_tag_to_content(ContentTagRequest {
-                    content_id,
-                    tag_id: *tag_id,
-                })
-                .await?;
-            }
-        }
-
-        Ok(())
     }
 
     pub async fn create_tag(&mut self, request: TagRequest) -> Result<Tag, String> {
@@ -299,6 +285,28 @@ impl SupabaseTagService {
             decode_first(rows)?.ok_or_else(|| "ContentTag not found".to_string())?;
         let id = content_tag.id.ok_or("ContentTag has no ID")?;
         http.delete(ctx, CONTENT_TAGS_TABLE, id).await
+    }
+
+    /// Replaces the full tag set. PostgREST calls are not atomic together, so
+    /// this adds before removing: a failure midway never loses a tag.
+    pub async fn set_content_tags(&self, content_id: i32, tag_ids: &[i32]) -> Result<(), String> {
+        let current = self.get_content_tags_for_content(content_id).await?;
+
+        let mut linked: Vec<i32> = current.iter().map(|ct| ct.tag_id).collect();
+        for &tag_id in tag_ids {
+            if !linked.contains(&tag_id) {
+                self.add_tag_to_content(ContentTagRequest { content_id, tag_id })
+                    .await?;
+                linked.push(tag_id);
+            }
+        }
+
+        for ct in current.iter().filter(|ct| !tag_ids.contains(&ct.tag_id)) {
+            if let Some(id) = ct.id {
+                self.delete_content_tag(id).await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn delete_content_tag(&self, id: i32) -> Result<(), String> {

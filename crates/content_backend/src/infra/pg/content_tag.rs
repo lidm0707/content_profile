@@ -11,9 +11,8 @@ const SQL_LIST_FOR_CONTENT: &str =
 const SQL_LIST_FOR_TAG: &str =
     "SELECT id, content_id, tag_id, created_at FROM content_tags WHERE tag_id = $1 ORDER BY id";
 const SQL_INSERT: &str = "INSERT INTO content_tags (content_id, tag_id) VALUES ($1, $2) ON CONFLICT (content_id, tag_id) DO UPDATE SET content_id = EXCLUDED.content_id RETURNING id, content_id, tag_id, created_at";
-const SQL_SET_TAGS_DELETE: &str =
-    "DELETE FROM content_tags WHERE content_id = $1 AND NOT (tag_id = ANY($2))";
-const SQL_SET_TAGS_INSERT: &str = "INSERT INTO content_tags (content_id, tag_id) SELECT $1, tag_id FROM UNNEST($2::int4[]) AS t(tag_id) ON CONFLICT (content_id, tag_id) DO NOTHING";
+const SQL_SET_TAGS_DELETE: &str = "DELETE FROM content_tags WHERE content_id = $1 AND NOT (tag_id = ANY($2)) RETURNING id, content_id, tag_id, created_at";
+const SQL_SET_TAGS_INSERT: &str = "INSERT INTO content_tags (content_id, tag_id) SELECT $1, tag_id FROM UNNEST($2::int4[]) AS t(tag_id) ON CONFLICT (content_id, tag_id) DO NOTHING RETURNING id, content_id, tag_id, created_at";
 const SQL_DELETE: &str = "DELETE FROM content_tags WHERE id = $1";
 const SQL_GET: &str = "SELECT id, content_id, tag_id, created_at FROM content_tags WHERE id = $1";
 
@@ -38,6 +37,12 @@ impl From<ContentTagRow> for ContentTagDto {
     }
 }
 
+/// Links actually changed by [`PgContentTagRepo::replace_tags`].
+pub struct TagChanges {
+    pub removed: Vec<ContentTagDto>,
+    pub added: Vec<ContentTagDto>,
+}
+
 #[derive(Clone)]
 pub struct PgContentTagRepo {
     pool: PgPool,
@@ -59,6 +64,34 @@ impl PgContentTagRepo {
             .await
             .map_err(|e| e.to_string())
             .map(|opt| opt.map(ContentTagDto::from))
+    }
+
+    /// Replaces the tag set in one transaction: all of it applies or none.
+    pub async fn replace_tags(
+        &self,
+        content_id: i32,
+        tag_ids: &[i32],
+    ) -> Result<TagChanges, String> {
+        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
+
+        let removed: Vec<ContentTagRow> = sqlx::query_as(SQL_SET_TAGS_DELETE)
+            .bind(content_id)
+            .bind(tag_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+        let added: Vec<ContentTagRow> = sqlx::query_as(SQL_SET_TAGS_INSERT)
+            .bind(content_id)
+            .bind(tag_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
+        Ok(TagChanges {
+            removed: removed.into_iter().map(ContentTagDto::from).collect(),
+            added: added.into_iter().map(ContentTagDto::from).collect(),
+        })
     }
 }
 
@@ -105,24 +138,6 @@ impl ContentTagRepo for PgContentTagRepo {
     }
 
     async fn set_tags(&self, content_id: i32, tag_ids: Vec<i32>) -> Result<(), String> {
-        let mut tx = self.pool.begin().await.map_err(|e| e.to_string())?;
-
-        sqlx::query(SQL_SET_TAGS_DELETE)
-            .bind(content_id)
-            .bind(&tag_ids)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if !tag_ids.is_empty() {
-            sqlx::query(SQL_SET_TAGS_INSERT)
-                .bind(content_id)
-                .bind(&tag_ids)
-                .execute(&mut *tx)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-
-        tx.commit().await.map_err(|e| e.to_string())
+        self.replace_tags(content_id, &tag_ids).await.map(|_| ())
     }
 }

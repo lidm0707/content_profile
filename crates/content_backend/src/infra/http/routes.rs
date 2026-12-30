@@ -19,7 +19,10 @@ pub fn routes() -> axum::Router<super::server::AppState> {
         )
         .route("/api/content/page", get(api::content_page))
         .route("/api/content/by-ids", get(api::content_by_ids))
-        .route("/api/content/{id}/tags", get(api::tags_for_content))
+        .route(
+            "/api/content/{id}/tags",
+            get(api::tags_for_content).put(api::set_content_tags),
+        )
         .route(
             "/api/content/{id}/content-tags",
             get(api::content_tags_for_content),

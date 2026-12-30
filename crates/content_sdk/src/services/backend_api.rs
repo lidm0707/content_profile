@@ -403,6 +403,16 @@ impl BackendApiService {
             .await
     }
 
+    /// Replaces the full tag set in one request.
+    pub async fn set_content_tags(&self, content_id: i32, tag_ids: &[i32]) -> Result<(), String> {
+        self.send_empty_json(
+            "PUT",
+            &format!("/content/{content_id}/tags"),
+            serde_json::json!({ "tag_ids": tag_ids }),
+        )
+        .await
+    }
+
     pub async fn get_content_for_tag(&self, tag_id: i32) -> Result<Vec<Content>, String> {
         let ids = self.get_content_ids_for_tag(tag_id).await?;
         self.get_content_by_ids(&ids).await
